@@ -1,37 +1,26 @@
-SEEP KING ONLINE — GOOGLE LOGIN + FRIENDS BUILD
+SEEP KING ONLINE — GOOGLE LOGIN + FRIENDS + MULTIPLAYER ROOM FIX
 
-Included: index.html, engine.js, server.js, package.json, README.txt
+Files: index.html, engine.js, server.js, package.json, README.txt
 
-IMPORTANT: Google OAuth needs one-time configuration in Supabase and Google Cloud.
-The app code is ready to call Supabase Google OAuth, but login will not work until these settings are completed.
+FIXES IN THIS BUILD
+1. Waiting-room heartbeat now runs every 2 seconds. This prevents a valid waiting player from being marked disconnected while waiting for an invitation or for the host to start.
+2. Server disconnect detection uses a 10-second heartbeat grace period instead of 3 seconds.
+3. Waiting-room seats are retained for up to 3 minutes, allowing a friend time to accept an invitation. Empty rooms are cleaned up after the waiting period.
+4. Reconnect-to-match is saved/shown only after a match has actually started. A newly created waiting room no longer creates a reconnect button.
+5. Invite acceptance joins the exact room code and exact intended seat. A failed seat join no longer silently places a player on the wrong team/side.
+6. In 2v2, the invited teammate is assigned to seat 3 (seat index 2), on the host's team. Other players must take the remaining seats.
+7. Invite status is marked accepted only after the invited player has successfully joined the room.
+8. Heartbeat requests are guarded against overlapping state polls.
 
-1) Google Cloud Console
-- Open https://console.cloud.google.com/
-- Create/select a project.
-- Configure OAuth consent screen (External for public users; complete app name and support email).
-- Create Credentials > OAuth client ID > Web application.
-- Authorized redirect URI must be:
-  https://uslelslzthyjfbaykzjx.supabase.co/auth/v1/callback
-- Copy the Google Client ID and Client Secret.
+DEPLOY
+1. Open GitHub repository: crazyghostgg10-cloud/seep-king-online
+2. Replace these five root-level files with the files from this ZIP: index.html, engine.js, server.js, package.json, README.txt.
+3. Commit to the main branch. Render should auto-deploy.
+4. Wait for Render to show Live, then open https://seep-king-online.onrender.com/ in each player's browser and refresh.
+5. Test with 2 devices/accounts: create a private 1v1 room, invite a friend, accept, and confirm both players see the same room code. Then test 2v2 with all four seats.
 
-2) Supabase
-- Authentication > Sign In / Providers > Google: Enable.
-- Paste Google Client ID and Client Secret, then Save.
-- Authentication > URL Configuration:
-  Site URL: https://seep-king-online.onrender.com
-  Add Redirect URL: https://seep-king-online.onrender.com
-  (also add your local/dev URL only if you actually use one).
-
-3) Deploy
-- Replace the five root-level files in the existing GitHub repository with these files.
-- Commit to main. Render should deploy automatically.
-- Keep existing Supabase project and its data; do not create a new project.
-
-How it works:
-- Google sign-in authenticates the player through Supabase Auth.
-- Supabase auth user UUID is the permanent identity; profile and Player ID are tied to that UUID.
-- Friend requests and accepted friendships remain in Supabase and reappear after the same Google account signs in again.
-- Guest play does not provide permanent friends. Guest/local profile is only local to that browser/device.
-- Do not put a Supabase service_role/secret key in this website. The publishable key in the client is intended for browser use.
-
-After enabling Google provider and deploying, test with two separate Google accounts.
+IMPORTANT
+- Keep using the existing Supabase project and its existing tables. Do not create a new Supabase project.
+- Google OAuth settings and the existing Supabase publishable key remain as previously configured.
+- This Node server currently stores live match rooms in memory. A Render service restart clears active rooms; persistent player accounts/friends remain in Supabase.
+- Never put Supabase service_role/secret keys in index.html. Only the publishable/anon key belongs in browser code.
