@@ -1,0 +1,50 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Seep King</title>
+<meta name="claude:search" content="A four-player team Seep card game played online with friends. Tap a card, then throw, combine or collect on a green card table.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;800&display=swap">
+<style>:root{color-scheme:dark;--felt:#0f4a35;--ink:#f3efe2;--blue:#4ea1ff;--red:#ff6b6b;--gold:#f0c453;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0;background:var(--felt);color:var(--ink);font:16px system-ui,sans-serif;max-width:560px;margin:auto;padding:10px;min-height:100%}
+button{font:700 16px system-ui;min-height:46px;border:0;border-radius:8px;padding:6px 12px;background:var(--gold);color:#1c1606}button:disabled{opacity:.3}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
+.c{display:inline-block;background:#fffdf6;color:#151515;min-width:46px;min-height:62px;padding:4px;border-radius:7px;font:700 20px/62px Georgia,serif;text-align:center}.c.red{color:#c0182b}button.c.sel{outline:4px solid var(--gold);transform:translateY(-6px)}
+.p{flex:1;text-align:center;border-bottom:4px solid;padding:4px;font-size:13px}.on{background:#ffffff26}
+.h{text-align:center}.stack{display:flex;padding-left:18px}.stack .c{margin-left:-18px;box-shadow:-2px 0 4px #0006}
+.seats{display:grid;grid-template-columns:62px 1fr 62px;gap:4px;align-items:center}.top{grid-column:1/4;width:110px;margin:auto;display:flex}
+.table{min-height:200px;border:9px solid #242424;border-radius:90px;background:radial-gradient(#23815c,#0b3b29);display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-content:center;padding:14px 6px;min-width:0}
+.mv{border-left:6px solid;background:#0005;border-radius:6px;padding:6px 8px;margin:6px 0;font-size:14px;line-height:2}.mv .c{min-width:30px;min-height:28px;line-height:28px;font-size:15px;padding:0 3px}
+.pill{background:#000a;border-radius:20px;padding:3px 10px;font-weight:700;white-space:nowrap}.sc{font:700 26px system-ui;border-radius:8px;padding:4px 14px;text-align:center}.sc small{display:block;font-size:11px}.big{font:700 26px Georgia}.act>button{flex:1}h2{font-size:14px;margin:10px 0 0}
+.feed,.feed b{font-family:'Baloo 2',system-ui,sans-serif}
+.mv .c{min-width:28px!important;min-height:26px!important;line-height:26px!important;font-size:14px!important}
+.fs{position:fixed;left:6px;bottom:6px;z-index:5;min-height:36px;font-size:13px}
+@media (orientation:portrait){.feed .mv:nth-child(n+2){display:none}}
+@media (orientation:landscape){body{max-width:none;margin:0;padding:4px 226px 4px 8px}
+.feed{position:fixed;top:0;bottom:0;right:0;width:204px;overflow:auto;padding:6px 8px;background:#06251a}
+.row{margin:3px 0;justify-content:center}.sc{font-size:18px;padding:0 12px}p{margin:2px 0;text-align:center}
+.seats{grid-template-columns:100px 1fr 100px}.p{padding:1px;border-bottom-width:3px}
+.table{min-height:44vh;border-width:12px;border-radius:50%/50%;padding:8px 30px}
+.c{min-width:38px;min-height:46px;line-height:46px;font-size:17px}button{min-height:38px}.act>button{flex:0 1 150px}}
+</style>
+<button class="fs" onclick="const b=this;document.documentElement.requestFullscreen().then(()=>screen.orientation.lock('landscape')).catch(()=>b.textContent='फ़ोन घुमाओ')">⛶ घुमाओ</button>
+
+<style>input,select{font-size:18px;padding:10px}</style><div id="app"></div><script>
+let v={},sel,me={},err='';try{me=JSON.parse(sessionStorage.seep||'{}')}catch(e){}
+const R=[0,'A',2,3,4,5,6,7,8,9,10,'J','Q','K'],col=['var(--blue)','var(--red)'];
+const card=c=>`<span class="c ${c.s==1||c.s==2?'red':''}">${R[c.r]}${'♠♥♦♣'[c.s]}</span>`;
+async function send(a,x={}){try{const o=await(await fetch('/',{method:'POST',body:JSON.stringify({a,...me,...x})})).json();
+if(o.error)err=o.error;else{err='';if(o.token){me={code:o.code,token:o.token};sessionStorage.seep=JSON.stringify(me)}v=o}}catch(e){err='इंटरनेट या सर्वर से जुड़ नहीं पा रहा'}draw()}
+const val=id=>document.getElementById(id).value;
+function draw(){if(!v.code){if(!document.getElementById('nm'))app.innerHTML=`<h1>Seep King</h1><p><input id="nm" placeholder="आपका नाम"></p><p><button onclick="send('create',{name:val('nm'),token:'',code:''})">नया रूम बनाओ</button></p><p><input id="cd" placeholder="रूम कोड"> <select id="st"><option value="2">साथी</option><option value="1">विरोधी 1</option><option value="3">विरोधी 2</option></select> <button onclick="send('join',{name:val('nm'),code:val('cd'),seat:val('st'),token:''})">जुड़ो</button></p><p id="er"></p>`;document.getElementById('er').textContent=err;return}
+if(v.turn==null){app.innerHTML=`<h1>रूम ${v.code}</h1>${v.names.map((n,i)=>`<p style="color:${col[i%2]}">सीट ${i+1}: ${n||'खाली (बॉट खेलेगा)'}</p>`).join('')}${v.me?'होस्ट के शुरू करने का इंतज़ार…':'<button onclick="send(\'start\')">खेल शुरू करो</button>'}<p>${err}</p>`;return}
+const P=k=>{const i=(v.me+k)%4;return`<div class="p ${v.turn==i?'on':''}" style="border-color:${col[i%2]}"><b>${v.names[i]}</b><br>🂠 ${v.counts[i]}</div>`};
+const L=v.moves.map((m,n)=>({...m,n})).filter(m=>m.c==sel),l=v.log[0];
+const move=e=>`<div class="mv" style="border-color:${col[e.p%2]}"><b>${v.names[e.p]}</b> ने ${card(e.c)} ${e.type=='collect'?'से <b>खाया:</b> '+e.got.map(card).join(' '):e.type=='throw'?'फेंका':'से घर बनाया: '+e.text}</div>`;
+const msg=v.over?(v.loser!=null?`समय खत्म। टीम ${2-v.loser} जीती।`:v.won?`टीम ${v.total[0]>v.total[1]?1:2} बाज़ी जीती!`:'यह डील पूरी हुई'):v.turn==v.me?(!v.call?'अपनी कॉल चुनो':'आपकी चाल'):v.names[v.turn]+' की चाल…';
+app.innerHTML=`<div class="row">${[0,1].map(t=>`<div class="sc" style="background:${t?'#8f1d24':'#17498c'}">${v.score[t]}<small>बाज़ी ${v.total[t]}</small></div>`).join('')}<span class="pill">Call ${v.call||'–'}</span><span class="big">${v.over?'':v.left+'s'}</span></div>
+<div class="feed">${v.log.map(move).join('')}</div><div class="seats"><div class="top">${P(2)}</div>${P(1)}<div class="table">${v.houses.map(h=>`<div class="h"><span class="pill">${h.pakka?'🔒 ':''}${h.teams.map(t=>t?'🔴':'🔵').join('')} ${h.v}</span><div class="stack">${h.cards.map(card).join('')}</div></div>`).join('')}${v.call?v.floor.map(card).join(''):'<span class="c">🂠</span>'.repeat(4)}</div>${P(3)}<div class="top">${P(0)}</div></div>
+<p><b>${msg}</b> ${err}</p><div class="row act">${v.calls.map(n=>`<button onclick="send('call',{v:${n}})">${n}</button>`).join('')}</div>
+<div class="row">${v.hand.map(c=>`<button class="c ${c.s==1||c.s==2?'red':''} ${c.id==sel?'sel':''}" onclick="sel='${c.id}';draw()">${R[c.r]}${'♠♥♦♣'[c.s]}</button>`).join('')}</div>
+<div class="row act">${['throw','combine','collect'].map(t=>`<button ${L.some(m=>m.type==t)?'':'disabled'} onclick="go('${t}')">${t.toUpperCase()}</button>`).join('')}</div>
+<div class="row">${L.filter(m=>m.type!='throw').map(m=>`<button onclick="send('move',{c:'${m.c}',n:${m.n}})">${m.type=='combine'?'घर '+m.v+': ':'खाओ: '}${m.text}</button>`).join('')}</div>
+${v.over&&!v.me?'<button onclick="send(\'start\')">अगली डील</button>':''}`}
+function go(t){const a=v.moves.map((m,n)=>({...m,n})).filter(m=>m.c==sel&&m.type==t);if(a.length==1)send('move',{c:sel,n:a[0].n})}
+setInterval(()=>{if(me.token)send('state')},1000);draw();
+</script>
