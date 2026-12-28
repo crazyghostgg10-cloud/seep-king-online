@@ -1,26 +1,29 @@
-SEEP KING ONLINE — GOOGLE LOGIN + FRIENDS + MULTIPLAYER ROOM FIX
+SEEP KING ONLINE - Voice Chat + Matchmaking Fix Build
 
-Files: index.html, engine.js, server.js, package.json, README.txt
+Files
+- index.html: game UI, microphone controls, WebRTC voice chat, account/friends UI.
+- engine.js: card game rules and scoring engine.
+- server.js: multiplayer rooms, matchmaking, reconnect, signalling, TURN config, and Supabase room snapshots.
+- package.json: Node.js start configuration.
 
-FIXES IN THIS BUILD
-1. Waiting-room heartbeat now runs every 2 seconds. This prevents a valid waiting player from being marked disconnected while waiting for an invitation or for the host to start.
-2. Server disconnect detection uses a 10-second heartbeat grace period instead of 3 seconds.
-3. Waiting-room seats are retained for up to 3 minutes, allowing a friend time to accept an invitation. Empty rooms are cleaned up after the waiting period.
-4. Reconnect-to-match is saved/shown only after a match has actually started. A newly created waiting room no longer creates a reconnect button.
-5. Invite acceptance joins the exact room code and exact intended seat. A failed seat join no longer silently places a player on the wrong team/side.
-6. In 2v2, the invited teammate is assigned to seat 3 (seat index 2), on the host's team. Other players must take the remaining seats.
-7. Invite status is marked accepted only after the invited player has successfully joined the room.
-8. Heartbeat requests are guarded against overlapping state polls.
+Deploy
+1. Replace these five files in the root of the existing GitHub repository (main branch).
+2. Keep the existing Render environment variables. Do not delete the Supabase variables.
+3. Keep TURN_URLS, TURN_USERNAME, and TURN_CREDENTIAL set in Render. They are read server-side and injected into the page's ICE configuration.
+4. Render should deploy automatically. Wait for the deployment status to become Live.
+5. Open the game on two separate phones, join the same room, grant microphone permission on both phones, and turn the mic on.
 
-DEPLOY
-1. Open GitHub repository: crazyghostgg10-cloud/seep-king-online
-2. Replace these five root-level files with the files from this ZIP: index.html, engine.js, server.js, package.json, README.txt.
-3. Commit to the main branch. Render should auto-deploy.
-4. Wait for Render to show Live, then open https://seep-king-online.onrender.com/ in each player's browser and refresh.
-5. Test with 2 devices/accounts: create a private 1v1 room, invite a friend, accept, and confirm both players see the same room code. Then test 2v2 with all four seats.
+Fixes included in this build
+- Reuses an existing player's room seat by stable Google UID or browser guest PID, including across a second device/tab.
+- Prevents the same identity from taking a second seat through Quick Match in another mode.
+- Makes repeated private-room join requests idempotent: an already-seated identity receives its existing token/seat instead of occupying another seat.
+- Quick Match fills the most-populated compatible waiting lobby first.
+- Adds periodic Supabase snapshots for active rooms so timer/disconnect state changes are not only kept in process memory.
+- Adds microphone controls and WebRTC peer audio/signalling; server injects Metered TURN ICE settings from Render environment variables.
 
-IMPORTANT
-- Keep using the existing Supabase project and its existing tables. Do not create a new Supabase project.
-- Google OAuth settings and the existing Supabase publishable key remain as previously configured.
-- This Node server currently stores live match rooms in memory. A Render service restart clears active rooms; persistent player accounts/friends remain in Supabase.
-- Never put Supabase service_role/secret keys in index.html. Only the publishable/anon key belongs in browser code.
+Validation performed
+- Node syntax checks passed for server.js and engine.js.
+- Local HTTP smoke tests passed for 2v2 lobby fill (four unique seats), repeated same-UID Quick Match, same UID on another device, cross-mode duplicate prevention, private-room repeated join, microphone UI presence, and TURN configuration injection.
+
+Important test limitation
+Voice audio still requires a real two-phone test on the deployed HTTPS site. A successful Render deploy or local signalling smoke test alone does not prove that every mobile carrier/NAT path can relay audio. Keep the existing Metered TURN credential private; rotate it later because it was pasted into chat.
