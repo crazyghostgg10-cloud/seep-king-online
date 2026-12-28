@@ -21,7 +21,7 @@ try{Object.assign(prof,JSON.parse(localStorage.seepProfile||'{}'))}catch(e){}try
 const keep=()=>{try{localStorage.seepProfile=JSON.stringify(prof)}catch(e){}},safe=t=>String(t).replace(/[<>&"']/g,'');
 let soundOn=localStorage.seepSound!=='off';
 const SB_URL='https://uslelslzthyjfbaykzjx.supabase.co';
-const SB_KEY='sb_publishable_Kiv_Ah9LUtfAoLSUdxw_7lgjK2tc';
+const SB_KEY='sb_publishable_Kiv_Ah9LUtfAoLSUdxXjuw_7lgjK2tc';
 const sb=window.supabase?.createClient(SB_URL,SB_KEY);
 let authUser=null, accountProfile=null, presenceChannel=null, onlineIds=new Set(), friendRows=[], requestRows=[], inviteRows=[];
 let accountReady=false, accountLoadSeq=0;
