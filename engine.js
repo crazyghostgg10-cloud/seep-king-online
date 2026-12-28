@@ -39,5 +39,8 @@ if(!s.floor.length&&!s.houses.length&&s.moves<48-s.hands.length){if(!s.moves)s.c
 s.played[p]++;s.moves++;s.turn=(p+1)%s.hands.length;s.deadline=now+CFG.TURN*1000;
 if(s.hands.every(h=>!h.length)&&s.stock&&s.stock.length)s.hands=s.hands.map(()=>s.stock.splice(0,12));if(s.hands.every(h=>!h.length)){s.over=true;s.cap[s.last].push(...s.floor,...s.houses.flatMap(h=>h.groups.flat()));s.floor=[];s.houses=[]}}
 function tick(s,now=Date.now()){if(!s.over&&now>=s.deadline){s.over=true;s.loser=team(s.turn)}}
-const score=(s,t)=>s.cap[t].reduce((n,c)=>n+pts(c),0)+CFG.SEEP*s.seeps.filter(x=>x==t).length+(s.callSeep===t?CFG.CALL_SEEP||0:0);
-if(typeof module!='undefined')module.exports={CFG,deck,pts,best,newGame,calls,visible,legal,apply,tick,score,addSeep};
+const cardScore=(s,t)=>s.cap[t].reduce((n,c)=>n+pts(c),0);
+const seepCount=(s,t)=>s.seeps.filter(x=>x==t).length;
+const seepBonus=(s,t)=>cardScore(s,t)>=25?CFG.SEEP*seepCount(s,t):0;
+const score=(s,t)=>cardScore(s,t)+seepBonus(s,t)+(s.callSeep===t?CFG.CALL_SEEP||0:0);
+if(typeof module!='undefined')module.exports={CFG,deck,pts,best,newGame,calls,visible,legal,apply,tick,score,cardScore,seepCount,seepBonus,addSeep};
