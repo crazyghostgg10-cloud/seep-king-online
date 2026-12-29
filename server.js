@@ -453,7 +453,12 @@ server.on('request', async (req, res) => {
     }
   });
 });
-(async () => {
-  try { await hydrateRooms(); } catch (e) { console.error('Could not restore saved rooms:', e.message); }
-  server.listen(process.env.PORT || 3000, '0.0.0.0');
-})();
+// Bind the HTTP port immediately so Render's port scan succeeds.
+// Supabase room restoration runs after the service is listening and must never
+// prevent the web process from becoming healthy.
+server.listen(Number(process.env.PORT) || 3000, '0.0.0.0', () => {
+  console.log(`Seep King server listening on port ${process.env.PORT || 3000}`);
+  hydrateRooms().catch(error => {
+    console.error('Could not restore saved rooms:', error && error.message ? error.message : error);
+  });
+});
