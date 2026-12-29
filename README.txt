@@ -1,29 +1,35 @@
-SEEP KING ONLINE - Voice Chat + Matchmaking Fix Build
+SEEP KING ONLINE
 
 Files
-- index.html: game UI, microphone controls, WebRTC voice chat, account/friends UI.
-- engine.js: card game rules and scoring engine.
-- server.js: multiplayer rooms, matchmaking, reconnect, signalling, TURN config, and Supabase room snapshots.
+- index.html: game UI, Supabase account/friends, and WebRTC voice UI.
+- engine.js: card rules and scoring.
+- server.js: HTTP game API, matchmaking, room seats, reconnect, signalling, and Supabase room snapshots.
 - package.json: Node.js start configuration.
 
 Deploy
-1. Replace these five files in the root of the existing GitHub repository (main branch).
-2. Keep the existing Render environment variables. Do not delete the Supabase variables.
-3. Keep TURN_URLS, TURN_USERNAME, and TURN_CREDENTIAL set in Render. They are read server-side and injected into the page's ICE configuration.
-4. Render should deploy automatically. Wait for the deployment status to become Live.
-5. Open the game on two separate phones, join the same room, grant microphone permission on both phones, and turn the mic on.
+1. Replace the files in the root of the existing GitHub repository with these files.
+2. Keep the Render environment variables: SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, and any configured TURN variables.
+3. Wait for Render to report Live, then test on separate devices.
 
-Fixes included in this build
-- Reuses an existing player's room seat by stable Google UID or browser guest PID, including across a second device/tab.
-- Prevents the same identity from taking a second seat through Quick Match in another mode.
-- Makes repeated private-room join requests idempotent: an already-seated identity receives its existing token/seat instead of occupying another seat.
-- Quick Match fills the most-populated compatible waiting lobby first.
-- Adds periodic Supabase snapshots for active rooms so timer/disconnect state changes are not only kept in process memory.
-- Adds microphone controls and WebRTC peer audio/signalling; server injects Metered TURN ICE settings from Render environment variables.
+Code-level changes in this package
+- Quick Match reuses a player's existing seat instead of allocating another seat for the same stable identity.
+- Quick Match now blocks the same identity from opening another public room in a different mode while its earlier room/match is still active.
+- Quick Match fills the most-populated compatible waiting public lobby first.
+- Private-room join requests are idempotent for an identity already seated in that room; auto-seat chooses the next available non-host seat.
+- Signed-in account identity is verified server-side against Supabase Auth using the supplied access token; a client-claimed UID alone is not trusted.
+- Room state snapshots are stored in Supabase and restored on server startup; active games pause while players reconnect after a process restart.
+- House snapshots expose value/team/card count only, not the house's underlying cards.
 
-Validation performed
+Validation performed for this package
 - Node syntax checks passed for server.js and engine.js.
-- Local HTTP smoke tests passed for 2v2 lobby fill (four unique seats), repeated same-UID Quick Match, same UID on another device, cross-mode duplicate prevention, private-room repeated join, microphone UI presence, and TURN configuration injection.
+- Local HTTP test: four unique Quick Match identities received seats 0, 1, 2, 3 in one 2v2 lobby.
+- Local HTTP test: repeat Quick Match for the same identity reused its original seat.
+- Local HTTP test: the same identity was blocked from opening a different public mode while the earlier room was active.
+- Local HTTP test: private-room auto-seat assigned seats 1, 2, 3 without duplicating a seat.
+- Engine checks: 52-card deck and 100 total deck points.
 
-Important test limitation
-Voice audio still requires a real two-phone test on the deployed HTTPS site. A successful Render deploy or local signalling smoke test alone does not prove that every mobile carrier/NAT path can relay audio. Keep the existing Metered TURN credential private; rotate it later because it was pasted into chat.
+Not yet proven by local tests
+- Google OAuth must be tested with real Supabase/Google sessions on the deployed site.
+- Supabase persistence/restart recovery requires testing against the configured Render database and an actual Render restart.
+- Four real phones/players, reconnect edge cases, mobile browser behaviour, voice relay/NAT paths, and long-session lag need live tests.
+- This package cannot honestly be described as having every possible bug eliminated until those end-to-end tests pass.

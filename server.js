@@ -8,6 +8,7 @@ const E = require('./engine');
 // Durable room snapshots live in Supabase. Keep the service-role key server-side only.
 const SUPABASE_URL = String(process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || '';
 const PERSISTENCE_ENABLED = !!(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
 const ROOM_TABLE = 'game_runtime_rooms';
 let persistenceWarningShown = false;
@@ -28,7 +29,11 @@ function restoreRoom(data) { const r = data.room_state; if (!r || !validCode(r.c
 async function hydrateRooms() {
   if (!PERSISTENCE_ENABLED) { if (!persistenceWarningShown) { console.warn('Room persistence disabled: set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Render.'); persistenceWarningShown = true; } return; }
   const rows = await dbRequest('GET', '?select=room_code,room_state&expires_at=gt.' + encodeURIComponent(new Date().toISOString()) + '&limit=500');
-  for (const row of rows || []) { const room = restoreRoom(row); if (room && !rooms.has(room.code)) rooms.set(room.code, room); }
+  for (const row of rows || []) { const room = restoreRoom(row); if (room && !rooms.has(room.code)) {
+    // A process restart must not consume players' turn clocks while nobody can reconnect.
+    if (room.state && !room.state.over) { room.state.pausedAt = now(); for (const player of room.seats) if (player) { player.disconnectedAt = now(); player.seen = now() - OFFLINE_AFTER - 1; } }
+    rooms.set(room.code, room);
+  } }
 }
 async function persistRoom(room) {
   if (!PERSISTENCE_ENABLED || !room) return;
@@ -51,7 +56,7 @@ const team = seat => seat % 2;
 const cleanName = value => String(value || 'Player').replace(/[<>"'&]/g, '').trim().slice(0, 18) || 'Player';
 const cleanPid = value => String(value || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
 const cleanUid = value => String(value || '').replace(/[^a-zA-Z0-9-]/g, '').slice(0, 80);
-const samePlayer = (player, pid, uid) => !!player && ((pid && player.pid === pid) || (uid && (player.uid === uid || player.pid === uid)));
+const samePlayer = (player, pid, uid) => !!player && (uid ? player.uid === uid : (!!pid && !player.uid && player.pid === pid));
 const validCode = value => /^[A-F0-9]{6}$/i.test(String(value || ''));
 
 function moves(state, player) {
@@ -66,7 +71,7 @@ function finishRound(room) {
   if (!state || !state.over || state.done) return;
   if (state.loser == null) {
     const failed = [0, 1].filter(side => E.seepCount(state, side) > 0 && E.cardScore(state, side) < 25);
-    if (failed.length === 1) state.loser = failed[0];
+    if (failed.length === 1) { state.loser = failed[0]; state.reason = 'seep'; }
   }
   room.rounds.push([E.score(state, 0), E.score(state, 1)]);
   state.done = true;
@@ -128,13 +133,13 @@ function snapshot(room, seat) {
       const disconnectedAt = player.disconnectedAt || (timestamp - player.seen > OFFLINE_AFTER ? player.seen + OFFLINE_AFTER : 0);
       return disconnectedAt ? Math.max(0, Math.ceil((RECONNECT_GRACE - (timestamp - disconnectedAt)) / 1000)) : 0;
     }),
-    log: room.log, mics: room.seats.map(player => !!(player && player.mic && timestamp - player.seen <= OFFLINE_AFTER)),
+    log: room.log.map(entry => ({ p: entry.p, c: E.deck().find(card => card.id === entry.c) || null, type: entry.type, v: entry.v, text: entry.text })), mics: room.seats.map(player => !!(player && player.mic && timestamp - player.seen <= OFFLINE_AFTER)),
     mail: room.seats[seat] ? room.seats[seat].mail.splice(0, 12) : []
   };
   if (!state) return base;
   const ended = matchEnded(room);
   return {
-    ...base, turn: state.turn, call: state.call, over: state.over, loser: state.loser,
+    ...base, turn: state.turn, call: state.call, over: state.over, loser: state.loser, reason: state.reason || null,
     end: ended, rounds: room.rounds, winner: state.loser != null ? 1 - state.loser :
       total(room, 0) === total(room, 1) ? -1 : total(room, 0) > total(room, 1) ? 0 : 1,
     left: Math.max(0, Math.ceil((state.deadline - timestamp) / 1000)),
@@ -143,7 +148,7 @@ function snapshot(room, seat) {
     seepCount: [E.seepCount(state, 0), E.seepCount(state, 1)],
     seepBonus: [E.seepBonus(state, 0), E.seepBonus(state, 1)],
     total: [total(room, 0), total(room, 1)], floor: state.call ? state.floor : [],
-    houses: state.houses.map(house => ({ v: house.v, teams: house.teams, pakka: house.groups.length > 1, cards: house.groups.flat() })),
+    houses: state.houses.map(house => ({ v: house.v, teams: house.teams, pakka: house.groups.length > 1, count: house.groups.reduce((n, group) => n + group.length, 0) })),
     counts: state.hands.map(hand => hand.length), hand: E.visible(state, seat),
     calls: seat === 0 && !state.call && !state.over ? E.calls(state) : [],
     moves: !state.over ? moves(state, seat).map(({ card, move }) => ({ c: card.id, type: move.type, text: move.text, v: move.v })) : []
@@ -163,11 +168,24 @@ function touch(room, seat) {
   player.disconnectedAt = null;
   room.used = now();
 }
+async function verifiedUid(body) {
+  const claimed = cleanUid(body.uid);
+  const token = String(body.access_token || '');
+  if (!claimed && !token) return '';
+  if (!token || !SUPABASE_ANON_KEY || !SUPABASE_URL) throw new Error('Please sign in again to verify your account');
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${token}` } });
+  if (!response.ok) throw new Error('Account verification failed. Please sign in again.');
+  const user = await response.json();
+  const verified = cleanUid(user && user.id);
+  if (!verified || (claimed && claimed !== verified)) throw new Error('Account identity verification failed');
+  return verified;
+}
+
 function act(body) {
   const action = String(body.a || '');
   const name = cleanName(body.name);
   const pid = cleanPid(body.pid);
-  const uid = cleanUid(body.uid);
+  const uid = cleanUid(body._verifiedUid || '');
   const mode = MODES.has(body.mode) ? body.mode : '2v2';
 
   if (action === 'create') {
@@ -185,13 +203,19 @@ function act(body) {
     // A second tab/device must recover the existing seat instead of creating
     // another seat in a different public room. Google UID is the stable key
     // across devices; guest PID is the stable key on one browser.
-    let room = [...rooms.values()].find(item =>
-      item.seats.some(player => samePlayer(player, pid, uid) &&
-        (now() - player.seen <= RECONNECT_GRACE || (item.state && !matchEnded(item)))));
-    if (room) {
-      const seat = room.seats.findIndex(player => samePlayer(player, pid, uid));
-      touch(room, seat);
-      return { token: room.seats[seat].token, ...snapshot(room, seat) };
+    // A stable identity must not silently occupy seats in multiple public
+    // lobbies (including a different game mode). Reuse its current seat only
+    // when the requested mode matches; otherwise require the player to leave
+    // the old waiting room / finish the active match first.
+    const identityRoom = [...rooms.values()].find(item =>
+      item.seats.some(player => samePlayer(player, pid, uid)) &&
+      (now() - item.seats.find(player => samePlayer(player, pid, uid)).seen <= RECONNECT_GRACE ||
+       (item.state && !matchEnded(item))));
+    if (identityRoom) {
+      if (identityRoom.mode !== mode) throw new Error('You are already in another room. Leave it before starting a different mode.');
+      const seat = identityRoom.seats.findIndex(player => samePlayer(player, pid, uid));
+      touch(identityRoom, seat);
+      return { token: identityRoom.seats[seat].token, ...snapshot(identityRoom, seat) };
     }
     prune();
 
@@ -206,7 +230,7 @@ function act(body) {
         const occupiedB = b.seats.filter(Boolean).length;
         return occupiedB - occupiedA || a.used - b.used;
       });
-    room = candidates[0] || createRoom(mode, true);
+    let room = candidates[0] || createRoom(mode, true);
     const seat = room.seats.indexOf(null);
     if (seat < 0) {
       // Defensive fallback: a full lobby must never accept another player.
@@ -239,8 +263,10 @@ function act(body) {
       touch(room, existingSeat);
       return { token: existing.token, ...snapshot(room, existingSeat) };
     }
-    const requestedSeat = Number(body.seat);
+    let requestedSeat = Number(body.seat);
     if (!Number.isInteger(requestedSeat) || requestedSeat < 1 || requestedSeat >= room.seats.length) throw new Error('गलत सीट');
+    if (room.seats[requestedSeat] && body.autoSeat === true) requestedSeat = room.seats.findIndex((player, index) => index > 0 && !player);
+    if (requestedSeat < 1) throw new Error('यह सीट खाली नहीं है');
     const { player, seat } = seatPlayer(room, requestedSeat, name, pid, uid);
     return { token: player.token, ...snapshot(room, seat) };
   }
@@ -328,6 +354,7 @@ setInterval(() => {
     if (expired) {
       state.over = true;
       state.loser = team(expired.seat);
+      state.reason = 'disconnect';
       continue;
     }
     if (offlineSeats.length) {
@@ -355,11 +382,15 @@ const server = http.createServer((req, res) => {
       req.destroy();
     }
   });
-  req.on('end', () => {
+  req.on('end', async () => {
     if (res.writableEnded) return;
     try {
       const parsed = JSON.parse(body || '{}');
+      parsed._verifiedUid = await verifiedUid(parsed);
       const output = act(parsed);
+      if (parsed.a !== 'state' && parsed.a !== 'check' && output && output.code && rooms.has(output.code)) {
+        persistRoom(rooms.get(output.code)).catch(error => console.error('Room save failed:', error.message));
+      }
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
       res.end(JSON.stringify(output));
     } catch (error) {
@@ -396,6 +427,7 @@ server.on('request', async (req, res) => {
     let parsed;
     try {
       parsed = JSON.parse(body || '{}');
+      parsed._verifiedUid = await verifiedUid(parsed);
       // Restore waiting public lobbies before matchmaking and a specific room before room actions.
       if (parsed.a === 'find' || parsed.a === 'check') await hydrateRooms();
       else if (validCode(String(parsed.code || '').toUpperCase()) && !rooms.has(String(parsed.code).toUpperCase())) {
@@ -414,8 +446,10 @@ server.on('request', async (req, res) => {
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
       res.end(JSON.stringify({ ...output, persistence: PERSISTENCE_ENABLED }));
     } catch (error) {
+      const message = error && error.message ? error.message : 'Request failed';
+      const english = { 'सर्वर भरा हुआ है':'Server is full', 'गलत रूम कोड':'Invalid room code', 'रूम नहीं मिला':'Room not found', 'गलत सीट':'Invalid seat', 'यह सीट खाली नहीं है':'That seat is not available', 'आप इस रूम में नहीं हैं':'You are not in this room', 'अभी आपकी चाल नहीं है':'It is not your turn', 'अमान्य कॉल':'Invalid call', 'केवल होस्ट गेम शुरू कर सकता है':'Only the host can start the game', 'सभी खिलाड़ियों के आने का इंतज़ार करें':'Waiting for all players', 'गेम शुरू हो चुका है':'The game has already started', 'आप पहले से इस रूम में बैठे हैं':'You are already in this room' };
       res.writeHead(400, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-      res.end(JSON.stringify({ error: error && error.message ? error.message : 'Request failed' }));
+      res.end(JSON.stringify({ error: parsed && parsed.lang === 'en' ? (english[message] || message) : message }));
     }
   });
 });
